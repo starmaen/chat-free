@@ -9,6 +9,8 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -23,6 +25,7 @@ import java.io.File
  * - كتابة/تحديث ملف = commit على الفرع المحدد.
  * - إنشاء فرع، تشغيل بناء GitHub Actions، متابعة آخر عمليات البناء.
  * - تنزيل المستودع كأرشيف ZIP (clone مبسّط) إلى مجلد التطبيق.
+ * - جسر JS داخلي: الوكيل يمكنه استدعاء الدوال من داخل WebView عبر window.LionGitHub.
  *
  * كل الشبكة تمر عبر GitHubClient (خيوط خلفية) والنتيجة تعود على الخيط الرئيسي.
  */
@@ -75,14 +78,14 @@ class GitHubActivity : Activity() {
 
         root.addView(tokenField)
         root.addView(row(button(R.string.gh_save_token) { saveToken() }, button(R.string.gh_whoami) { whoAmI() }))
-        root.addView(row(button(R.string.gh_repos) { listRepos() }))
+        root.addView(row(button(R.string.gh_repos) { listRepos() }, button(R.string.gh_branches) { listBranches() }))
         root.addView(repoField)
         root.addView(branchField)
-        root.addView(row(button(R.string.gh_branches) { listBranches() }, button(R.string.gh_new_branch) { createBranch() }))
+        root.addView(row(button(R.string.gh_new_branch) { createBranch() }, button(R.string.gh_browse) { browse() }))
         root.addView(pathField)
-        root.addView(row(button(R.string.gh_browse) { browse() }, button(R.string.gh_read_file) { readFileDialog() }))
-        root.addView(row(button(R.string.gh_write_file) { writeFileDialog() }, button(R.string.gh_build_now) { dispatch() }))
-        root.addView(row(button(R.string.gh_runs) { runs() }, button(R.string.gh_download) { download() }))
+        root.addView(row(button(R.string.gh_read_file) { readFileDialog() }, button(R.string.gh_write_file) { writeFileDialog() }))
+        root.addView(row(button(R.string.gh_build_now) { dispatch() }, button(R.string.gh_runs) { runs() }))
+        root.addView(row(button(R.string.gh_download) { download() }, button(R.string.gh_agent_test) { testAgentBridge() }))
 
         output = TextView(this)
         output.setTextIsSelectable(true)
@@ -130,7 +133,7 @@ class GitHubActivity : Activity() {
     }
 
     private fun log(message: String) {
-        output.append(message + "\n")
+        runOnUiThread { output.append(message + "\n") }
     }
 
     private fun repoOrWarn(): String? {
@@ -274,17 +277,9 @@ class GitHubActivity : Activity() {
                 if (p.isEmpty()) return@setPositiveButton
                 val text = bodyIn.text.toString()
                 val target = branch()
-                // قراءة الـ sha إن كان الملف موجوداً (تحديث) وإلا إنشاء جديد.
                 client.readFile(repo, p, target) { existing ->
                     val sha = existing.getOrNull()?.sha
-                    client.writeFile(
-                        repo,
-                        p,
-                        text,
-                        getString(R.string.gh_commit_message, p),
-                        target,
-                        sha
-                    ) { r ->
+                    client.writeFile(repo, p, text, getString(R.string.gh_commit_message, p), target, sha) { r ->
                         r.fold(
                             onSuccess = { log(getString(R.string.gh_committed, it)) },
                             onFailure = { log(getString(R.string.gh_error, it.message.orEmpty())) }
@@ -333,6 +328,162 @@ class GitHubActivity : Activity() {
                 onFailure = { log(getString(R.string.gh_error, it.message.orEmpty())) }
             )
         }
+    }
+
+    /**
+     * جسر JS داخلي: الوكيل يمكنه استدعاء هذه الدوال من داخل WebView عبر:
+     * window.LionGitHub.readFile(repo, path, branch, callback)
+     * window.LionGitHub.writeFile(repo, path, content, branch, callback)
+     * window.LionGitHub.listRepos(callback)
+     * window.LionGitHub.listBranches(repo, callback)
+     * window.LionGitHub.dispatchBuild(repo, callback)
+     * window.LionGitHub.latestRuns(repo, callback)
+     *
+     * النتيجة تُمرَّر كـ JSON: { success: true, data: … } أو { success: false, error: "…" }
+     */
+    inner class LionGitHubBridge {
+        @JavascriptInterface
+        fun readFile(repo: String, path: String, ref: String, callback: String) {
+            client.readFile(repo, path, ref) { r ->
+                val json = if (r.isSuccess) {
+                    "{\"success\":true,\"data\":${org.json.JSONObject.quote(r.getOrNull()?.text ?: "")}}"
+                } else {
+                    "{\"success\":false,\"error\":${org.json.JSONObject.quote(r.exceptionOrNull()?.message ?: "")}}"
+                }
+                runOnUiThread {
+                    webView?.evaluateJavascript("($callback)($json)", null)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun writeFile(repo: String, path: String, content: String, branch: String, callback: String) {
+            client.readFile(repo, path, branch) { existing ->
+                val sha = existing.getOrNull()?.sha
+                client.writeFile(repo, path, content, "تحديث من Lion AI Agent", branch, sha) { r ->
+                    val json = if (r.isSuccess) {
+                        "{\"success\":true,\"data\":${org.json.JSONObject.quote(r.getOrNull() ?: "")}}"
+                    } else {
+                        "{\"success\":false,\"error\":${org.json.JSONObject.quote(r.exceptionOrNull()?.message ?: "")}}"
+                    }
+                    runOnUiThread {
+                        webView?.evaluateJavascript("($callback)($json)", null)
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun listRepos(callback: String) {
+            client.repos { r ->
+                val json = if (r.isSuccess) {
+                    val arr = r.getOrNull()?.map {
+                        "{\"name\":${org.json.JSONObject.quote(it.fullName)},\"branch\":${org.json.JSONObject.quote(it.defaultBranch)}}"
+                    }?.joinToString(",") ?: ""
+                    "{\"success\":true,\"data\":[$arr]}"
+                } else {
+                    "{\"success\":false,\"error\":${org.json.JSONObject.quote(r.exceptionOrNull()?.message ?: "")}}"
+                }
+                runOnUiThread {
+                    webView?.evaluateJavascript("($callback)($json)", null)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun listBranches(repo: String, callback: String) {
+            client.branches(repo) { r ->
+                val json = if (r.isSuccess) {
+                    val arr = r.getOrNull()?.joinToString(",\n") { org.json.JSONObject.quote(it) } ?: ""
+                    "{\"success\":true,\"data\":[$arr]}"
+                } else {
+                    "{\"success\":false,\"error\":${org.json.JSONObject.quote(r.exceptionOrNull()?.message ?: "")}}"
+                }
+                runOnUiThread {
+                    webView?.evaluateJavascript("($callback)($json)", null)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun dispatchBuild(repo: String, callback: String) {
+            client.dispatchBuild(repo, WORKFLOW_FILE, branch()) { r ->
+                val json = if (r.isSuccess) {
+                    "{\"success\":true,\"data\":${org.json.JSONObject.quote(getString(R.string.gh_build_started, branch()))}}"
+                } else {
+                    "{\"success\":false,\"error\":${org.json.JSONObject.quote(r.exceptionOrNull()?.message ?: "")}}"
+                }
+                runOnUiThread {
+                    webView?.evaluateJavascript("($callback)($json)", null)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun latestRuns(repo: String, callback: String) {
+            client.latestRuns(repo) { r ->
+                val json = if (r.isSuccess) {
+                    val arr = r.getOrNull()?.map {
+                        "{\"id\":${it.id},\"title\":${org.json.JSONObject.quote(it.title)},\"status\":${org.json.JSONObject.quote(it.status)},\"conclusion\":${org.json.JSONObject.quote(it.conclusion)},\"branch\":${org.json.JSONObject.quote(it.branch)}}"
+                    }?.joinToString(",") ?: ""
+                    "{\"success\":true,\"data\":[$arr]}"
+                } else {
+                    "{\"success\":false,\"error\":${org.json.JSONObject.quote(r.exceptionOrNull()?.message ?: "")}}"
+                }
+                runOnUiThread {
+                    webView?.evaluateJavascript("($callback)($json)", null)
+                }
+            }
+        }
+    }
+
+    private var webView: WebView? = null
+
+    /** اختبار جسر JS من الوكيل. */
+    private fun testAgentBridge() {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        val repoIn = EditText(this).apply {
+            hint = "owner/repo"
+            setText(repoField.text.toString().trim().ifEmpty { DEFAULT_REPO })
+        }
+        val pathIn = EditText(this).apply {
+            hint = "مسار الملف (اختياري)"
+            setText(pathField.text.toString().trim())
+        }
+        box.addView(repoIn)
+        box.addView(pathIn)
+
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.gh_agent_test))
+            .setView(box)
+            .setPositiveButton(getString(R.string.gh_read)) { _, _ ->
+                val repo = repoIn.text.toString().trim().ifEmpty { DEFAULT_REPO }
+                val path = pathIn.text.toString().trim()
+                if (path.isEmpty()) {
+                    client.listDir(repo, "", branch()) { r ->
+                        r.fold(
+                            onSuccess = { entries ->
+                                log(getString(R.string.gh_dir_header, "", branch(), entries.size))
+                                entries.take(20).forEach { log("  ${it.type}: ${it.path}") }
+                            },
+                            onFailure = { log(getString(R.string.gh_error, it.message.orEmpty())) }
+                        )
+                    }
+                } else {
+                    client.readFile(repo, path, branch()) { r ->
+                        r.fold(
+                            onSuccess = { f ->
+                                log(getString(R.string.gh_file_header, f.path, f.text.length))
+                                log(f.text.take(2000))
+                            },
+                            onFailure = { log(getString(R.string.gh_error, it.message.orEmpty())) }
+                        )
+                    }
+                }
+            }
+            .setNegativeButton(getString(R.string.gh_cancel), null)
+            .show()
     }
 
     override fun onPause() {
