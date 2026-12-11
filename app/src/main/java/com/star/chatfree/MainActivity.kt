@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.ViewGroup
+import android.widget.Button
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
@@ -49,7 +50,29 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
-        setContentView(root)
+                setContentView(root)
+
+        // زر صغير أعلى اليمين يفتح شاشة ربط GitHub (قراءة/كتابة/فروع/بناء).
+        val githubButton = Button(this).apply {
+            text = getString(R.string.github_link)
+            textSize = 12f
+            setTextColor(0xFFFFFFFF.toInt())
+            setBackgroundColor(0xCC4F8CFF.toInt())
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, GitHubActivity::class.java))
+            }
+        }
+        root.addView(
+            githubButton,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.END
+            ).apply {
+                topMargin = 24
+                rightMargin = 24
+            }
+        )
 
         configureWebView()
 
