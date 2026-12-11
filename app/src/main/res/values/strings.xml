@@ -2,57 +2,34 @@
 <resources>
     <string name="app_name">Chat Free</string>
     <string name="no_browser">لا يوجد متصفح لتلبية الطلب</string>
-    <string name="load_error">تعذّر تحميل الصفحة.\nيتحقق من اتصالك بالإنترنت.\nاضغط «إعادة المحاولة».</string>
-    <string name="retry">إعادة المحاولة</string>
 
-    <!-- زر الإعدادات -->
-    <string name="settings_gear">⚙</string>
+    <!-- الإعدادات الداخلية (تُفتح من الترس الناعم فقط) -->
     <string name="settings_title">الإعدادات</string>
-    <string name="github_link">🔗 ربط GitHub</string>
-    <string name="github_title">ربط GitHub</string>
-    <string name="notifications">🔔 الإشعارات</string>
-    <string name="notifications_hint">قيد التطوير — ستظهر الإشعارات هنا تلقائياً عند اكتمال البناء.</string>
+    <string name="settings_github_section">🔗 ربط GitHub</string>
+    <string name="settings_github_token_hint">GitHub Token (ghp_… / github_pat_…)</string>
+    <string name="settings_github_repo_hint">المستودع (owner/repo)</string>
+    <string name="settings_github_branch_hint">الفرع</string>
+    <string name="settings_github_test">اختبار الاتصال</string>
+    <string name="settings_github_help">التوكن يُحفظ داخل الجهاز فقط ولا يظهر للصفحة. الربط يُمنح مرة واحدة، والوكيل يستخدمه داخلياً عبر الجسر.</string>
+    <string name="settings_connected">متصل بـ GitHub — %1$s</string>
+    <string name="settings_disconnected">غير متصل — أضف توكن GitHub ثم احفظ</string>
+    <string name="settings_testing">جارٍ اختبار الاتصال…</string>
+    <string name="settings_test_ok">الاتصال ناجح ✅ متصل كـ %1$s</string>
+    <string name="settings_test_fail">فشل الاتصال: %1$s</string>
+
+    <string name="settings_agent_section">⚙️ إعدادات الوكيل</string>
+    <string name="settings_agent_url_hint">رابط API الوكيل</string>
+    <string name="settings_notifications">تفعيل الإشعارات</string>
+    <string name="settings_saved">حُفظت الإعدادات</string>
+    <string name="settings_save_all">حفظ الكل</string>
+
+    <!-- أزرار عامة -->
+    <string name="save">حفظ</string>
     <string name="cancel">إلغاء</string>
 
-    <!-- شاشة GitHub: أزرار -->
-    <string name="gh_save_token">حفظ التوكن</string>
-    <string name="gh_whoami">من أنا</string>
-    <string name="gh_repos">المستودعات</string>
-    <string name="gh_branches">الفروع</string>
-    <string name="gh_new_branch">فرع جديد</string>
-    <string name="gh_browse">استعراض</string>
-    <string name="gh_read_file">قراءة ملف</string>
-    <string name="gh_write_file">كتابة ملف</string>
-    <string name="gh_build_now">تشغيل البناء</string>
-    <string name="gh_runs">آخر عمليات البناء</string>
-    <string name="gh_download">تنزيل ZIP</string>
-    <string name="gh_agent_test">اختبار الوكيل</string>
-
-    <!-- شاشة GitHub: رسائل -->
-    <string name="gh_ready">جاهز. ألصق التوكن ثم اضغط «حفظ التوكن».</string>
-    <string name="gh_need_repo">أدخل المستودع بصيغة owner/repo</string>
-    <string name="gh_token_cleared">أُزيل التوكن</string>
+    <!-- رسائل -->
     <string name="gh_token_saved">حُفظ التوكن محلياً</string>
-    <string name="gh_user">متصل كـ %1$s</string>
-    <string name="gh_error">خطأ: %1$s</string>
-    <string name="gh_repo_count">المستودعات (%1$d):</string>
-    <string name="gh_branch_list">فروع %1$s: %2$s</string>
-    <string name="gh_new_branch_hint">اسم الفرع الجديد</string>
-    <string name="gh_new_branch_from">فرع جديد من %1$s</string>
-    <string name="gh_create">إنشاء</string>
-    <string name="gh_branch_created">أُنشئ الفرع %1$s</string>
-    <string name="gh_cancel">إلغاء</string>
-    <string name="gh_dir_header">%1$s @%2$s — %3$d عنصراً:</string>
-    <string name="gh_dir">[مجلد]</string>
-    <string name="gh_file">[ملف]</string>
-    <string name="gh_path_hint">مسار الملف داخل المستودع</string>
-    <string name="gh_read">قراءة</string>
-    <string name="gh_file_header">%1$s (%2$d حرفاً):</string>
-    <string name="gh_content_hint">محتوى الملف</string>
-    <string name="gh_commit">حفظ (commit)</string>
-    <string name="gh_commit_message">تحديث %1$s من تطبيق Chat Free</string>
-    <string name="gh_committed">تم الـ commit: %1$s</string>
-    <string name="gh_build_started">بدأ البناء على الفرع %1$s</string>
-    <string name="gh_runs_header">آخر عمليات البناء (%1$d):</string>
-    <string name="gh_downloaded">نُزّل إلى: %1$s (%2$d كيلوبايت)</string>
+    <string name="bridge_no_token">لا يوجد توكن GitHub محفوظ — افتح الإعدادات وأضفه</string>
+    <string name="error_loading">حدث خطأ أثناء تحميل الصفحة</string>
+    <string name="error_network">لا يوجد اتصال بالإنترنت</string>
 </resources>

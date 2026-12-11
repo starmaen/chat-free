@@ -16,8 +16,13 @@ import java.util.concurrent.Executors
  * عميل GitHub REST بسيط بلا أي اعتمادية خارجية:
  * HttpURLConnection للشبكة + org.json (مدمج في أندرويد) للتحليل.
  *
- * كل الدوال غير متزامنة وتعيد النتيجة على الخيط الرئيسي،
- * والتوكن يُمرَّر في الترويسة Authorization ولا يُخزَّن هنا.
+ * نسختان من كل عملية:
+ * - `*Sync` متزامنة: يستخدمها الجسر الداخلي (window.ChatFreeAgent) لأن
+ *   @JavascriptInterface تُنفَّذ على خيط JavaBinder ويجب أن تعيد القيمة فوراً.
+ * - غير المتزامنة (login/repos/...): تستخدمها شاشة الإعدادات لاختبار الاتصال
+ *   دون تجميد الواجهة، وتعيد النتيجة على الخيط الرئيسي.
+ *
+ * التوكن يُمرَّر في الترويسة Authorization فقط، ولا يُخزَّن هنا ولا يُعاد إلى الصفحة.
  */
 class GitHubClient(private val token: String) {
 
@@ -39,6 +44,8 @@ class GitHubClient(private val token: String) {
             main.post { done(result) }
         }
     }
+
+    // ---------- الشبكة ----------
 
     private fun call(method: String, path: String, body: String?): String {
         val conn = URL("https://api.github.com$path").openConnection() as HttpURLConnection
@@ -79,15 +86,16 @@ class GitHubClient(private val token: String) {
         return "/repos/$repo/contents$suffix?ref=${enc(ref)}"
     }
 
+    // ---------- عمليات متزامنة (للجسر الداخلي) ----------
+
     /** اسم المستخدم المالك للتوكن. */
-    fun login(done: (Result<String>) -> Unit) = async({
+    fun loginSync(): String =
         JSONObject(call("GET", "/user", null)).optString("login")
-    }, done)
 
     /** مستودعات الحساب (الأحدث تحديثاً أولاً). */
-    fun repos(done: (Result<List<Repo>>) -> Unit) = async({
+    fun reposSync(): List<Repo> {
         val arr = JSONArray(call("GET", "/user/repos?per_page=100&sort=updated", null))
-        (0 until arr.length()).map { i ->
+        return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             Repo(
                 o.optString("full_name"),
@@ -95,12 +103,12 @@ class GitHubClient(private val token: String) {
                 o.optBoolean("private")
             )
         }
-    }, done)
+    }
 
     /** محتويات مجلد: مجلدات أولاً ثم ملفات أبجدياً. */
-    fun listDir(repo: String, path: String, ref: String, done: (Result<List<Entry>>) -> Unit) = async({
+    fun listDirSync(repo: String, path: String, ref: String): List<Entry> {
         val arr = JSONArray(call("GET", contentsPath(repo, path, ref), null))
-        (0 until arr.length()).map { i ->
+        return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             Entry(
                 o.optString("name"),
@@ -109,29 +117,28 @@ class GitHubClient(private val token: String) {
                 o.optString("sha")
             )
         }.sortedWith(compareBy({ it.type != "dir" }, { it.name.lowercase() }))
-    }, done)
+    }
 
     /** قراءة ملف نصي (base64 → UTF-8). */
-    fun readFile(repo: String, path: String, ref: String, done: (Result<FileData>) -> Unit) = async({
+    fun readFileSync(repo: String, path: String, ref: String): FileData {
         val o = JSONObject(call("GET", contentsPath(repo, path, ref), null))
         if (o.optString("encoding") == "none" || o.optString("content").isEmpty()) {
             throw IllegalStateException("الملف كبير جداً أو غير نصي (لا يمكن قراءته عبر API)")
         }
         val raw = o.optString("content").replace("\n", "")
         val text = String(Base64.decode(raw, Base64.DEFAULT), Charsets.UTF_8)
-        FileData(o.optString("path"), o.optString("sha"), text)
-    }, done)
+        return FileData(o.optString("path"), o.optString("sha"), text)
+    }
 
     /** إنشاء/تحديث ملف = commit على الفرع المحدد. */
-    fun writeFile(
+    fun writeFileSync(
         repo: String,
         path: String,
         text: String,
         message: String,
         branch: String,
-        sha: String?,
-        done: (Result<String>) -> Unit
-    ) = async({
+        sha: String?
+    ): String {
         val body = JSONObject().apply {
             put("message", message)
             put("content", Base64.encodeToString(text.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
@@ -139,17 +146,11 @@ class GitHubClient(private val token: String) {
             if (!sha.isNullOrBlank()) put("sha", sha)
         }
         val o = JSONObject(call("PUT", "/repos/$repo/contents/${path.trim('/')}", body.toString()))
-        o.optJSONObject("commit")?.optString("sha").orEmpty()
-    }, done)
-
-    /** فروع المستودع. */
-    fun branches(repo: String, done: (Result<List<String>>) -> Unit) = async({
-        val arr = JSONArray(call("GET", "/repos/$repo/branches?per_page=100", null))
-        (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }
-    }, done)
+        return o.optJSONObject("commit")?.optString("sha").orEmpty()
+    }
 
     /** إنشاء فرع جديد من فرع قائم. */
-    fun createBranch(repo: String, branch: String, from: String, done: (Result<Unit>) -> Unit) = async({
+    fun createBranchSync(repo: String, branch: String, from: String) {
         val refJson = JSONObject(call("GET", "/repos/$repo/git/ref/heads/${enc(from)}", null))
         val sha = refJson.getJSONObject("object").getString("sha")
         val body = JSONObject().apply {
@@ -157,64 +158,38 @@ class GitHubClient(private val token: String) {
             put("sha", sha)
         }
         call("POST", "/repos/$repo/git/refs", body.toString())
-        Unit
-    }, done)
+    }
 
     /** تشغيل بناء GitHub Actions يدوياً (workflow_dispatch). */
-    fun dispatchBuild(repo: String, workflowFile: String, ref: String, done: (Result<Unit>) -> Unit) = async({
+    fun dispatchBuildSync(repo: String, workflowFile: String, ref: String) {
         val body = JSONObject().apply { put("ref", ref) }
         call("POST", "/repos/$repo/actions/workflows/${enc(workflowFile)}/dispatches", body.toString())
-        Unit
-    }, done)
+    }
 
     /** آخر عمليات البناء. */
-    fun latestRuns(repo: String, done: (Result<List<Run>>) -> Unit) = async({
+    fun latestRunsSync(repo: String): List<Run> {
         val arr = JSONObject(call("GET", "/repos/$repo/actions/runs?per_page=10", null))
             .getJSONArray("workflow_runs")
-        (0 until arr.length()).map { i ->
+        return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             Run(
                 o.optLong("id"),
                 o.optString("display_title", o.optString("name")),
                 o.optString("status"),
                 o.optString("conclusion", ""),
-                                o.optString("head_branch")
+                o.optString("head_branch")
             )
         }
-    }, done)
+    }
 
-    /**
-     * تنزيل المستودع كأرشيف ZIP (clone مبسّط) إلى مجلد داخل التطبيق.
-     * يستخدم codeload.github.com ولا يحتاج git.
-     */
-    fun downloadArchive(
-        repo: String,
-        ref: String,
-        targetDir: java.io.File,
-        done: (Result<java.io.File>) -> Unit
-    ) = async({
-        val safeRef = ref.replace("/", "_")
-        val out = java.io.File(targetDir, "${repo.replace('/', '_')}-$safeRef.zip")
-        val conn = URL("https://codeload.github.com/$repo/zip/refs/heads/$ref")
-            .openConnection() as HttpURLConnection
-        try {
-            conn.connectTimeout = 15000
-            conn.readTimeout = 60000
-            conn.setRequestProperty("User-Agent", "ChatFree-Android")
-            if (token.isNotBlank()) {
-                conn.setRequestProperty("Authorization", "Bearer $token")
-            }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                throw IllegalStateException("GitHub $code أثناء تنزيل الأرشيف")
-            }
-            targetDir.mkdirs()
-            conn.inputStream.use { input ->
-                out.outputStream().use { output -> input.copyTo(output) }
-            }
-            out
-        } finally {
-            conn.disconnect()
-        }
+    // ---------- عمليات غير متزامنة (لواجهة الإعدادات) ----------
+
+    /** اختبار الاتصال: GET /user ثم إرجاع اسم المستخدم. */
+    fun login(done: (Result<String>) -> Unit) = async({ loginSync() }, done)
+
+    /** فروع المستودع. */
+    fun branches(repo: String, done: (Result<List<String>>) -> Unit) = async({
+        val arr = JSONArray(call("GET", "/repos/$repo/branches?per_page=100", null))
+        (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }
     }, done)
 }
