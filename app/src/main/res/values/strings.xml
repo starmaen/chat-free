@@ -2,10 +2,18 @@
 <resources>
     <string name="app_name">Chat Free</string>
     <string name="no_browser">لا يوجد متصفح لتلبية الطلب</string>
+    <string name="load_error">تعذّر تحميل الصفحة.
+يتحقق من اتصالك بالإنترنت.
+اضغط «إعادة المحاولة».</string>
+    <string name="retry">إعادة المحاولة</string>
 
-    <!-- زر الدخول إلى شاشة GitHub -->
-    <string name="github_link">GitHub</string>
-    <string name="github_title">ربط GitHub</string>
+    <!-- زر الإعدادات -->
+    <string name="settings_gear">⚙</string>
+    <string name="settings_title">الإعدادات</string>
+    <string name="github_link">🔗 ربط GitHub</string>
+    <string name="notifications">🔔 الإشعارات</string>
+    <string name="notifications_hint">قيد التطوير — ستظهر الإشعارات هنا تلقائياً عند اكتمال البناء.</string>
+    <string name="cancel">إلغاء</string>
 
     <!-- شاشة GitHub: أزرار -->
     <string name="gh_save_token">حفظ التوكن</string>
@@ -19,6 +27,7 @@
     <string name="gh_build_now">تشغيل البناء</string>
     <string name="gh_runs">آخر عمليات البناء</string>
     <string name="gh_download">تنزيل ZIP</string>
+    <string name="gh_agent_test">اختبار الوكيل</string>
 
     <!-- شاشة GitHub: رسائل -->
     <string name="gh_ready">جاهز. ألصق التوكن ثم اضغط «حفظ التوكن».</string>
