@@ -25,7 +25,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+                </activity>
+
+        <activity
+            android:name=".GitHubActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode"
+            android:exported="false"
+            android:label="@string/github_title"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 
 </manifest>
