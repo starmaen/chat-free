@@ -104,4 +104,12 @@ object AppSettings {
     fun clearGoogle(c: Context) {
         prefs(c).edit().remove(KEY_G_REFRESH).remove(KEY_G_ACCESS).remove(KEY_G_EXPIRES).remove(KEY_G_EMAIL).apply()
     }
+
+    // ---------- قواعد عمل إضافية يكتبها المستخدم وتُلحق بتعليمات الذكاء ----------
+
+    fun customRules(c: Context): String = prefs(c).getString("custom_rules", "").orEmpty()
+
+    fun setCustomRules(c: Context, rules: String) {
+        prefs(c).edit().putString("custom_rules", rules.trim().take(2000)).apply()
+    }
 }

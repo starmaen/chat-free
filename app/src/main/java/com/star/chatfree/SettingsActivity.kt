@@ -46,6 +46,7 @@ class SettingsActivity : Activity() {
     private lateinit var branchField: EditText
     private lateinit var gIdField: EditText
     private lateinit var gSecretField: EditText
+    private lateinit var rulesField: EditText
     private val io = Executors.newSingleThreadExecutor()
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -102,6 +103,19 @@ class SettingsActivity : Activity() {
         // ---------- البحث والجلب ----------
         val w = card(root, "البحث في الويب وقراءة الصفحات")
         w.addView(text("جاهز دون أي إعداد. تعمل الطلبات من التطبيق نفسه فلا يحجبها المتصفح (CORS)، وتُرفض العناوين الداخلية.", 12f, MUTED))
+
+        // ---------- قواعد العمل ----------
+        val rules = card(root, "قواعد عمل إضافية للذكاء")
+        rules.addView(text("تُلحق بتعليمات الذكاء في كل محادثة (القواعد الأساسية: خطة بمراحل ← فرع ← تعديل ← رفع واحد ← مراقبة البناء ← إصلاح ← دمج). اكتب هنا تفضيلاتك، مثل: «اكتب رسائل الـ commit بالإنجليزية» أو «لا تلمس مجلد gateway».", 12f, MUTED))
+        rulesField = field("قواعد إضافية (اختياري)", AppSettings.customRules(this)).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+            gravity = Gravity.TOP
+        }
+        rules.addView(rulesField)
+        rules.addView(row(button("حفظ القواعد", primary = true) {
+            AppSettings.setCustomRules(this, rulesField.text.toString()); toast("حُفظت — تسري على المحادثات الجديدة")
+        }))
 
         // ---------- الفحص ----------
         val t = card(root, "فحص الأدوات")

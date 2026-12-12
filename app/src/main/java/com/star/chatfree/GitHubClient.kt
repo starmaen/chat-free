@@ -198,6 +198,70 @@ class GitHubClient(private val token: String) {
         val payload = JSONObject().apply {
             put("title", title); put("head", head); put("base", base); put("body", body)
         }
+        val pr = JSONObject(call("POST", "/repos/$repo/pulls", payload.toString()))
+        return "PR #${pr.optInt("number")} ${pr.optString("html_url")}"
+    }
+
+    fun defaultBranchSync(repo: String): String =
+        JSONObject(call("GET", "/repos/$repo", null)).optString("default_branch", "main")
+
+    private fun parseIsoMs(iso: String): Long = try {
+        val f = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+        f.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        f.parse(iso)?.time ?: 0L
+    } catch (t: Throwable) { 0L }
+
+    /**
+     * ينتظر انتهاء بناء الفرع (أو التشغيلة [runIdArg]) ويعيد النجاح أو سبب الفشل مع أسطر الأخطاء.
+     * يتجاهل التشغيلات الأقدم من [sinceMs] كي لا يخلط بين نتيجة قديمة وآخر رفع.
+     */
+    fun waitBuildSync(repo: String, branch: String, timeoutSec: Int, runIdArg: String, sinceMs: Long): String {
+        val started = System.currentTimeMillis()
+        val deadline = started + timeoutSec.coerceIn(30, 540) * 1000L
+        var runId = runIdArg
+        while (System.currentTimeMillis() < deadline) {
+            val run: JSONObject? = if (runId.isNotBlank()) {
+                JSONObject(call("GET", "/repos/$repo/actions/runs/$runId", null))
+            } else {
+                val arr = JSONObject(call("GET", "/repos/$repo/actions/runs?branch=${encPath(branch)}&per_page=5", null)).getJSONArray("workflow_runs")
+                (0 until arr.length()).map { arr.getJSONObject(it) }.firstOrNull { parseIsoMs(it.optString("created_at")) >= sinceMs - 5000 }
+            }
+            if (run == null) {
+                if (System.currentTimeMillis() - started > 90_000)
+                    return "لم يبدأ أي بناء للفرع $branch خلال 90 ثانية من الانتظار. افتح PR أو شغّل github_build ثم أعد المراقبة."
+                Thread.sleep(8000)
+                continue
+            }
+            runId = run.optLong("id").toString()
+            if (run.optString("status") == "completed") {
+                val conclusion = run.optString("conclusion")
+                return if (conclusion == "success") "نجح البناء ✓ (تشغيلة $runId) ${run.optString("html_url")}"
+                else "فشل البناء (النتيجة: $conclusion، تشغيلة $runId). التفاصيل:\n" + failedLogsSync(repo, runId)
+            }
+            Thread.sleep(15_000)
+        }
+        return "انتهت مهلة الانتظار والبناء ما زال يعمل (تشغيلة $runId). استدعِ github_wait_build مجدداً مع run_id=$runId"
+    }
+
+    /** دمج PR **فقط** بعد اكتمال كل فحوص البناء بنجاح وخلوّه من التعارض. */
+    fun mergePullRequestSync(repo: String, number: Int, method: String): String {
+        val pr = JSONObject(call("GET", "/repos/$repo/pulls/$number", null))
+        require(pr.optString("state") == "open") { "الـ PR #$number ليس مفتوحاً" }
+        val sha = pr.getJSONObject("head").getString("sha")
+        val checks = JSONObject(call("GET", "/repos/$repo/commits/$sha/check-runs?per_page=50", null)).getJSONArray("check_runs")
+        if (checks.length() == 0) throw IllegalStateException("لا توجد فحوص بناء على آخر commit — شغّل البناء وراقبه بـ github_wait_build أولاً")
+        for (i in 0 until checks.length()) {
+            val ck = checks.getJSONObject(i)
+            if (ck.optString("status") != "completed") throw IllegalStateException("الفحص «${ck.optString("name")}» لم يكتمل بعد — انتظر بـ github_wait_build")
+            if (ck.optString("conclusion") !in setOf("success", "skipped", "neutral"))
+                throw IllegalStateException("الفحص «${ck.optString("name")}» فشل (${ck.optString("conclusion")}) — أصلحه قبل الدمج")
+        }
+        if (pr.has("mergeable") && !pr.isNull("mergeable") && !pr.optBoolean("mergeable"))
+            throw IllegalStateException("تعارض في الدمج — حدّث الفرع من الرئيسي وأصلح التعارض")
+        val m = if (method in setOf("merge", "squash", "rebase")) method else "squash"
+        val res = JSONObject(call("PUT", "/repos/$repo/pulls/$number/merge", JSONObject().put("merge_method", m).toString()))
+        return if (res.optBoolean("merged")) "تم دمج PR #$number ($m) ✓" else "لم يُدمج: ${res.optString("message")}"
+    }
         return JSONObject(call("POST", "/repos/$repo/pulls", payload.toString())).optString("html_url")
     }
 
