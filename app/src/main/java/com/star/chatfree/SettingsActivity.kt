@@ -182,4 +182,20 @@ class SettingsActivity : Activity() {
     private fun toast(message: String) {
         android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
     }
+
+    /**
+     * يطبّع رابط المستودع إلى "owner/repo" داخل هذه الشاشة نفسها
+     * (نسخة محلية حتى لا تعتمد على دالة خاصة بملف آخر).
+     */
+    private fun normalizeRepo(input: String): String {
+        var v = input.trim()
+        if (v.isEmpty()) return ""
+        v = v.removePrefix("https://").removePrefix("http://")
+        v = v.removePrefix("www.")
+        if (v.startsWith("github.com/")) v = v.removePrefix("github.com/")
+        v = v.trim('/')
+        if (v.endsWith(".git")) v = v.dropLast(4)
+        val parts = v.split('/').filter { it.isNotBlank() }
+        return if (parts.size >= 2) "${parts[0]}/${parts[1]}" else ""
+    }
 }
