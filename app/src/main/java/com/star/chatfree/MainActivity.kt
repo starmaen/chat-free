@@ -274,6 +274,10 @@ class MainActivity : Activity() {
             if (kind == "error" || kind == "info") runOnUiThread { Toast.makeText(this@MainActivity, text, Toast.LENGTH_LONG).show() }
         }
 
+        /** قواعد عمل إضافية كتبها المستخدم في الإعدادات (تُلحق بتعليمات الذكاء). */
+        @JavascriptInterface
+        fun rules(n: String): String = if (n == nonce) AppSettings.customRules(this@MainActivity) else ""
+
         /** هل يرسل التطبيق تعليمات الأدوات تلقائياً في بداية كل محادثة؟ */
         @JavascriptInterface
         fun autoIntro(n: String): Boolean = n == nonce && autoIntroEnabled()
@@ -382,6 +386,15 @@ class MainActivity : Activity() {
                 val prefs = getSharedPreferences(PREFS_APP, Context.MODE_PRIVATE)
                 prefs.edit().putBoolean("auto_intro", !autoIntroEnabled()).apply()
                 Toast.makeText(this, if (autoIntroEnabled()) "سيُرسَل تعريف الأدوات تلقائياً في كل محادثة جديدة" else "أُوقف التعريف التلقائي", Toast.LENGTH_SHORT).show()
+            }
+            item("حالة المهمة البرمجية الحالية") {
+                webView.evaluateJavascript("(window.ChatFreeAgent&&ChatFreeAgent.taskStatus)?ChatFreeAgent.taskStatus():0", null)
+            }
+            item("متابعة المهمة (إن توقفت)") {
+                webView.evaluateJavascript("(window.ChatFreeAgent&&ChatFreeAgent.taskResume)?ChatFreeAgent.taskResume():0", null)
+            }
+            item("إيقاف المهمة البرمجية") {
+                webView.evaluateJavascript("(window.ChatFreeAgent&&ChatFreeAgent.taskStop)?ChatFreeAgent.taskStop():0", null)
             }
             item("معايرة الإرسال (إن لم يرسل التطبيق النتائج وحده)") {
                 webView.evaluateJavascript("(window.ChatFreeAgent&&ChatFreeAgent.calibrate)?ChatFreeAgent.calibrate():0", null)

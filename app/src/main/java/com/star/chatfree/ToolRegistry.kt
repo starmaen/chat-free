@@ -13,6 +13,9 @@ import java.io.File
  */
 object ToolRegistry {
 
+    /** وقت آخر رفع/تشغيل لكل فرع؛ تعتمد عليه مراقبة البناء كي لا تقرأ نتيجة تشغيلة أقدم. */
+    private val lastPush = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     data class Tool(val name: String, val group: String, val desc: String, val args: String, val confirm: Boolean = false)
 
     private val ALL = listOf(
@@ -39,7 +42,9 @@ object ToolRegistry {
         Tool("workspace_push", "github", "رفع التغييرات من مجلد في مساحة العمل إلى فرع (ينشئه إن لم يوجد) بـ commit واحد — يحتاج موافقة", """{"dir":"chat-free","branch":"fix/x","base":"main","message":"وصف"}""", true),
         Tool("github_write_file", "github", "تعديل ملف واحد مباشرة على GitHub — يحتاج موافقة", """{"path":"a.txt","content":"...","message":"وصف","ref":"فرع"}""", true),
         Tool("github_create_branch", "github", "إنشاء فرع — يحتاج موافقة", """{"name":"feature/x","from":"main"}""", true),
-        Tool("github_create_pr", "github", "فتح Pull Request — يحتاج موافقة", """{"title":"...","head":"فرع","base":"main","body":"..."}""", true),
+        Tool("github_create_pr", "github", "فتح Pull Request ويعيد رقمه — يحتاج موافقة", """{"title":"...","head":"فرع","base":"main","body":"..."}""", true),
+        Tool("github_wait_build", "github", "مراقبة البناء حتى ينتهي: يعيد النجاح أو سبب الفشل وأسطر الأخطاء (قد يستغرق دقائق)", """{"branch":"fix/x","timeout":540,"run_id":""}"""),
+        Tool("github_merge_pr", "github", "دمج PR في الرئيسي — يرفض تلقائياً ما لم ينجح البناء كاملاً — يحتاج موافقة", """{"number":12,"method":"squash"}""", true),
         Tool("github_build", "github", "تشغيل بناء Actions يدوياً — يحتاج موافقة", """{"ref":"main","workflow":"build.yml"}""", true),
 
         Tool("drive_search", "google", "بحث في Google Drive", """{"text":"كلمة","max":10}"""),
@@ -98,6 +103,7 @@ object ToolRegistry {
                 val (files, _) = try { Workspace.collectFiles(c, dir) } catch (e: Exception) { emptyMap<String, File>() to emptyList<String>() }
                 "رفع مجلد «$dir» (${files.size} ملف، يُرفع المتغير فقط)\nإلى $repo — الفرع: ${a.str("branch", "head").ifBlank { ref }} (الأساس ${a.str("base").ifBlank { AppSettings.branch(c) }})\nالرسالة: ${a.str("message")}"
             }
+            "github_merge_pr" -> "دمج PR #${a.str("number", "pr")} في $repo (${a.str("method").ifBlank { "squash" }})\nلن يتم الدمج إلا إذا نجح البناء كاملاً."
             "fs_delete" -> "حذف «${a.str("path")}» من مساحة العمل المحلية"
             else -> t.name
         }
@@ -154,8 +160,12 @@ object ToolRegistry {
                 val (files, skipped) = Workspace.collectFiles(c, dir)
                 val bytes = files.mapValues { it.value.readBytes() }
                 val push = name == "workspace_push"
+                if (push) require(branch != gh().defaultBranchSync(repo)) {
+                    "ممنوع الرفع المباشر إلى الفرع الرئيسي ($branch). ارفع إلى فرع عمل جديد (مثل fix/موضوع) ثم افتح PR وادمجه بعد نجاح البناء."
+                }
                 val message = a.str("message").ifBlank { "Update from Chat Free" }
                 val r = gh().pushFilesSync(repo, branch, base, bytes, message, dryRun = !push)
+                if (push && r.changed.isNotEmpty()) lastPush[branch] = System.currentTimeMillis()
                 val note = if (skipped.isEmpty()) "" else "\nتجاوزتُ: ${skipped.take(10).joinToString("، ")}"
                 when {
                     r.changed.isEmpty() -> ok("لا تغييرات مقارنةً بالفرع $branch$note")
@@ -178,12 +188,26 @@ object ToolRegistry {
                 gh().createBranchSync(repo, newName, from)
                 ok("أُنشئ الفرع $newName من $from في $repo")
             }
-            "github_create_pr" -> ok(gh().createPullRequestSync(
-                repo, a.str("title"), a.str("head", "branch"), a.str("base").ifBlank { AppSettings.branch(c) }, a.str("body", "description")
-            ))
+            "github_create_pr" -> {
+                val head = a.str("head", "branch")
+                val res = gh().createPullRequestSync(repo, a.str("title"), head, a.str("base").ifBlank { AppSettings.branch(c) }, a.str("body", "description"))
+                lastPush[head] = System.currentTimeMillis()
+                ok("$res — الآن راقب البناء بـ github_wait_build على الفرع $head")
+            }
+            "github_wait_build" -> {
+                val branch = a.str("branch", "head", "ref")
+                require(branch.isNotBlank() || a.str("run_id", "id").isNotBlank()) { "branch أو run_id مطلوب" }
+                ok(gh().waitBuildSync(repo, branch, a.int(540, "timeout"), a.str("run_id", "id"), lastPush[branch] ?: (System.currentTimeMillis() - 30 * 60_000L)))
+            }
+            "github_merge_pr" -> {
+                val number = a.int(0, "number", "pr", "pr_number")
+                require(number > 0) { "number مطلوب (رقم الـ PR)" }
+                ok(gh().mergePullRequestSync(repo, number, a.str("method")))
+            }
             "github_build" -> {
                 gh().dispatchBuildSync(repo, a.str("workflow").ifBlank { "build.yml" }, ref)
-                ok("بدأ البناء على $ref")
+                lastPush[ref] = System.currentTimeMillis()
+                ok("بدأ البناء على $ref — راقبه بـ github_wait_build")
             }
 
             "drive_search" -> ok(GoogleClient.driveSearch(c, a.str("text", "query", "q"), a.int(10, "max")).joinToString("\n").ifBlank { "لا نتائج" })
