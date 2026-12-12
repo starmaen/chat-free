@@ -15,6 +15,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -30,11 +31,12 @@ import org.json.JSONObject
  *
  * مبادئ هذه النسخة:
  * - لا يوجد أي زر GitHub ظاهر على الواجهة الرئيسية.
- * - زر إعدادات ناعم (ترس شفاف أعلى اليمين) يفتح شاشة الإعدادات الداخلية
- *   حيث يوضع توكن GitHub ويُحفظ، ومنها تُمنح الصلاحيات.
- * - الربط حقيقي: الصفحة (الوكيل) تصل إلى GitHub عبر جسر JS أصلي
- *   (window.ChatFreeAgent) ينفّذ العمليات بالتوكن المحفوظ على الجهاز،
- *   والتوكن لا يُمرَّر إلى JavaScript ولا يُسجَّل في أي سجل.
+ * - زر إعدادات ناعم (ترس شفاف أعلى اليمين) يفتح شاشة الإعدادات البدائية
+ *   حيث يوضع رابط المستودع + التوكن ويُحفظان.
+ * - الربط حقيقي: بعد كل تحميل للصفحة يُحقن ملف assets/agent.js فيتعرف الوكيل
+ *   على window.ChatFreeAgent ويستطيع الاتصال بـ GitHub بالرابط والتوكن
+ *   (connect) ثم العمل على المستودع (قراءة/كتابة/فروع/بناء/عمليات).
+ * - التوكن يُحفظ على الجهاز فقط، ولا يُعاد إلى JavaScript ولا يُسجَّل في أي سجل.
  */
 class MainActivity : Activity() {
 
@@ -42,6 +44,7 @@ class MainActivity : Activity() {
         private const val START_URL = "https://www.toolxz.com/chat"
         private const val FILE_CHOOSER_REQUEST = 1001
         private const val BRIDGE_NAME = "ChatFreeAgent"
+        private const val SHIM_ASSET = "agent.js"
     }
 
     private lateinit var webView: WebView
@@ -129,11 +132,22 @@ class MainActivity : Activity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
-                // إعلام الصفحة بأن الجسر جاهز (اختياري للوكيل).
-                view.evaluateJavascript(
-                    "(function(){try{document.dispatchEvent(new Event('chatfree-ready'));}catch(e){}})();",
-                    null
-                )
+                // حقن شيم الوكيل بعد كل تحميل: يعرّف window.ChatFreeAgent
+                // ويطلق حدث chatfree-ready.
+                injectShim(view)
+            }
+
+            @SuppressLint("NewApi")
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError
+            ) {
+                super.onReceivedError(view, request, error)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && request.isForMainFrame) {
+                    Toast.makeText(this@MainActivity, R.string.error_network, Toast.LENGTH_SHORT)
+                        .show()
+                }
             }
         }
 
@@ -171,6 +185,17 @@ class MainActivity : Activity() {
         }
     }
 
+    /** يحقن assets/agent.js في الصفحة الحالية (شيم الوكيل). */
+    private fun injectShim(view: WebView) {
+        val js = try {
+            assets.open(SHIM_ASSET).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (t: Throwable) {
+            return
+        }
+        if (js.isBlank()) return
+        view.evaluateJavascript(js, null)
+    }
+
     // ---------- الجسر الداخلي بين الصفحة وGitHub ----------
 
     /**
@@ -186,6 +211,9 @@ class MainActivity : Activity() {
 
         private fun fail(message: String): String =
             JSONObject().put("ok", false).put("error", message).toString()
+
+        private fun ok(build: JSONObject.() -> Unit): String =
+            JSONObject().put("ok", true).apply(build).toString()
 
         private fun <T> run(block: (GitHubClient) -> T): String {
             val c = client() ?: return fail(getString(R.string.bridge_no_token))
@@ -203,8 +231,49 @@ class MainActivity : Activity() {
             }
         }
 
+        /** حالة الربط: { ok, connected, repo, branch, login }. */
         @JavascriptInterface
-        fun isConnected(): Boolean = AppSettings.isConnected(this@MainActivity)
+        fun status(): String = ok {
+            put("connected", AppSettings.isConnected(this@MainActivity))
+            put("repo", AppSettings.repo(this@MainActivity))
+            put("branch", AppSettings.branch(this@MainActivity))
+            put("login", AppSettings.login(this@MainActivity))
+        }
+
+        /**
+         * الربط الحقيقي: يتحقق من التوكن عبر GET /user ثم يحفظ
+         * (التوكن + اسم المستخدم + المستودع) على الجهاز.
+         * repo يقبل "owner/repo" أو "https://github.com/owner/repo".
+         */
+        @JavascriptInterface
+        fun connect(repo: String, token: String): String {
+            val cleanToken = token.trim()
+            if (cleanToken.isBlank()) return fail(getString(R.string.bridge_no_token))
+            val cleanRepo = normalizeRepo(repo)
+            if (cleanRepo.isBlank()) return fail(getString(R.string.bridge_bad_repo))
+            return try {
+                val login = GitHubClient(cleanToken).loginSync()
+                if (login.isBlank()) return fail(getString(R.string.bridge_bad_token))
+                AppSettings.setToken(this@MainActivity, cleanToken)
+                AppSettings.setLogin(this@MainActivity, login)
+                AppSettings.setRepo(this@MainActivity, cleanRepo)
+                ok {
+                    put("connected", true)
+                    put("login", login)
+                    put("repo", cleanRepo)
+                    put("branch", AppSettings.branch(this@MainActivity))
+                }
+            } catch (t: Throwable) {
+                fail(t.message ?: t.javaClass.simpleName)
+            }
+        }
+
+        /** قطع الربط: يمسح التوكن واسم المستخدم المتحقق. */
+        @JavascriptInterface
+        fun disconnect(): String {
+            AppSettings.clear(this@MainActivity)
+            return ok { put("connected", false) }
+        }
 
         @JavascriptInterface
         fun repo(): String = AppSettings.repo(this@MainActivity)
@@ -326,4 +395,21 @@ class MainActivity : Activity() {
         webView.destroy()
         super.onDestroy()
     }
+}
+
+/**
+ * يطبّع رابط المستودع إلى "owner/repo":
+ * "https://github.com/owner/repo.git" → "owner/repo".
+ * يعيد نصاً فارغاً إذا لم يكن صالحاً.
+ */
+private fun normalizeRepo(input: String): String {
+    var v = input.trim()
+    if (v.isEmpty()) return ""
+    v = v.removePrefix("https://").removePrefix("http://")
+    v = v.removePrefix("www.")
+    if (v.startsWith("github.com/")) v = v.removePrefix("github.com/")
+    v = v.trim('/')
+    if (v.endsWith(".git")) v = v.dropLast(4)
+    val parts = v.split('/').filter { it.isNotBlank() }
+    return if (parts.size >= 2) "${parts[0]}/${parts[1]}" else ""
 }

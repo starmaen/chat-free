@@ -3,33 +3,27 @@
     <string name="app_name">Chat Free</string>
     <string name="no_browser">لا يوجد متصفح لتلبية الطلب</string>
 
-    <!-- الإعدادات الداخلية (تُفتح من الترس الناعم فقط) -->
+    <!-- الإعدادات البدائية (تُفتح من الترس الناعم فقط) -->
     <string name="settings_title">الإعدادات</string>
     <string name="settings_github_section">🔗 ربط GitHub</string>
+    <string name="settings_github_repo_hint">رابط المستودع أو owner/repo</string>
     <string name="settings_github_token_hint">GitHub Token (ghp_… / github_pat_…)</string>
-    <string name="settings_github_repo_hint">المستودع (owner/repo)</string>
     <string name="settings_github_branch_hint">الفرع</string>
-    <string name="settings_github_test">اختبار الاتصال</string>
-    <string name="settings_github_help">التوكن يُحفظ داخل الجهاز فقط ولا يظهر للصفحة. الربط يُمنح مرة واحدة، والوكيل يستخدمه داخلياً عبر الجسر.</string>
-    <string name="settings_connected">متصل بـ GitHub — %1$s</string>
-    <string name="settings_disconnected">غير متصل — أضف توكن GitHub ثم احفظ</string>
-    <string name="settings_testing">جارٍ اختبار الاتصال…</string>
+    <string name="settings_connect">ربط</string>
+    <string name="settings_disconnect">قطع الربط</string>
+    <string name="settings_github_help">التوكن يُحفظ داخل الجهاز فقط ولا يظهر للصفحة. الربط يُمنح مرة واحدة، والوكيل يستخدمه داخلياً عبر الجسر (window.ChatFreeAgent).</string>
+    <string name="settings_connected">متصل بـ GitHub — %1$s (%2$s)</string>
+    <string name="settings_disconnected">غير متصل — أضف رابط المستودع والتوكن ثم اضغط «ربط»</string>
+    <string name="settings_testing">جارٍ التحقق من التوكن…</string>
     <string name="settings_test_ok">الاتصال ناجح ✅ متصل كـ %1$s</string>
     <string name="settings_test_fail">فشل الاتصال: %1$s</string>
 
-    <string name="settings_agent_section">⚙️ إعدادات الوكيل</string>
-    <string name="settings_agent_url_hint">رابط API الوكيل</string>
-    <string name="settings_notifications">تفعيل الإشعارات</string>
-    <string name="settings_saved">حُفظت الإعدادات</string>
-    <string name="settings_save_all">حفظ الكل</string>
-
     <!-- أزرار عامة -->
-    <string name="save">حفظ</string>
     <string name="cancel">إلغاء</string>
 
     <!-- رسائل -->
-    <string name="gh_token_saved">حُفظ التوكن محلياً</string>
-    <string name="bridge_no_token">لا يوجد توكن GitHub محفوظ — افتح الإعدادات وأضفه</string>
-    <string name="error_loading">حدث خطأ أثناء تحميل الصفحة</string>
+    <string name="bridge_no_token">لا يوجد توكن GitHub — افتح الإعدادات وأضفه</string>
+    <string name="bridge_bad_repo">رابط المستودع غير صالح — استخدم owner/repo أو https://github.com/owner/repo</string>
+    <string name="bridge_bad_token">التوكن غير صالح أو منتهي — تحقق منه على GitHub</string>
     <string name="error_network">لا يوجد اتصال بالإنترنت</string>
 </resources>
