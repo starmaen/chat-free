@@ -39,13 +39,27 @@
 الشاشة الرئيسية ← الزر **⚙ الأدوات** أعلى اليمين ← **الإعدادات والموصلات** ← بطاقة **GitHub**:
 اضغط «إنشاء توكن» ثم «لصق من الحافظة» ثم «ربط والتحقق».
 
-## الأدوات
+## الأدوات (الإصدار 3)
 | المجموعة | الأدوات | ملاحظة |
 |---|---|---|
 | الويب | `web_search`, `web_fetch` | بلا إعداد |
-| GitHub | `github_whoami/list_repos/list_dir/read_file/search_code/runs` | قراءة |
-| GitHub | `github_write_file/create_branch/create_pr/build` | **تطلب موافقتك في نافذة أصلية** |
-| Google | `drive_search/drive_read`, `gmail_search/gmail_read` | قراءة فقط |
+| مساحة العمل المحلية | `fs_tree/list/read/write/replace/search` | داخل `files/workspace` المعزولة؛ `fs_delete` يطلب موافقة |
+| GitHub قراءة | `github_whoami` (يفحص صلاحية الكتابة)، `list_repos/list_dir/read_file/search_code/runs`، `github_failed_logs` | `failed_logs` يعيد الخطوة الفاشلة وأسطر الأخطاء |
+| GitHub → محلي | `github_clone` (zipball إلى مساحة العمل) | يطلب موافقة |
+| محلي → GitHub | `workspace_diff` (بلا رفع)، `workspace_push` | يقارن بشجرة الفرع ويرفع **المتغير فقط** بـ commit واحد، وينشئ الفرع إن لم يوجد |
+| GitHub كتابة | `github_write_file/create_branch/create_pr/build` | كلها تطلب موافقة |
+| Google | `drive_search/read`, `gmail_search/read` | قراءة فقط |
+
+**سير عمل إصلاح مشروع:** `github_clone` ← `fs_tree` ← `fs_read` ← `fs_replace` ← `workspace_diff` ← `workspace_push` (فرع جديد) ← `github_create_pr`؛
+وإن فشل البناء: `github_failed_logs` ← إصلاح ← `workspace_push`.
+
+## تقوية الجسر (v3)
+- **تعريف تلقائي:** يُرسَل تعريف الأدوات تلقائياً في كل محادثة جديدة (علامة `[[CF-TOOLS]]`)، ويمكن إيقافه من ⚙ الأدوات.
+- **تسامح مع صيغ النماذج:** أسماء الأدوات بأي صيغة (`github.create_branch`)، وبدائل أسماء المعاملات (`branch`/`name`/`new_branch`)، وإصلاح JSON البسيط (فواصل زائدة، علامات اقتباس ذكية، أسوار ```).
+- **التقاط أوثق:** ينتظر استقرار نص الرد ولا يعتمد على هدوء الـ DOM وحده.
+- **معايرة الإرسال:** ⚙ الأدوات ← «معايرة الإرسال» تحفظ صندوق الكتابة وزر الإرسال الفعليين للصفحة إن لم يُكتشفا تلقائياً.
+- **تشخيص الصلاحيات:** «فحص كل الأدوات» يعرض هل التوكن يملك صلاحية الكتابة (سبب شائع لفشل إنشاء الفرع).
+- **أخطاء واضحة:** كل فشل يعود للذكاء نصاً `ERROR: …` ليصحح بنفسه.
 
 ## ربط Google (مرة واحدة)
 Google Cloud ← مشروع جديد ← فعّل Gmail API وDrive API ← شاشة الموافقة (External + أضف بريدك Test user)
@@ -65,6 +79,7 @@ Actions ← Build APK ← Artifacts ← `ChatFree-debug-apk`.
 - `MainActivity.kt` — WebView + الجسر غير المتزامن + نافذة الموافقة + قائمة «⚙ الأدوات».
 - `SettingsActivity.kt` — الإعدادات والموصلات وفحص الأدوات.
 - `ToolRegistry.kt` — تعريف الأدوات وتنفيذها.
+- `Workspace.kt` — مساحة العمل المحلية (ملفات/بحث/فك zip).
 - `WebTools.kt`, `Net.kt` — البحث والجلب وطبقة الشبكة.
 - `GitHubClient.kt`, `GoogleClient.kt` — العملاء.
 - `assets/agent.js` — بروتوكول الأدوات داخل الصفحة.
