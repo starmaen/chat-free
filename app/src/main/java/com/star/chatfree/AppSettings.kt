@@ -20,6 +20,13 @@ object AppSettings {
     private const val KEY_REPO = "github_repo"
     private const val KEY_BRANCH = "github_branch"
 
+    private const val KEY_G_ID = "google_client_id"
+    private const val KEY_G_SECRET = "google_client_secret"
+    private const val KEY_G_REFRESH = "google_refresh_token"
+    private const val KEY_G_ACCESS = "google_access_token"
+    private const val KEY_G_EXPIRES = "google_access_expires"
+    private const val KEY_G_EMAIL = "google_email"
+
     const val DEFAULT_REPO = "starmaen/chat-free"
     const val DEFAULT_BRANCH = "main"
 
@@ -65,5 +72,36 @@ object AppSettings {
     /** قطع الربط: يمسح التوكن واسم المستخدم المتحقق. */
     fun clear(c: Context) {
         prefs(c).edit().remove(KEY_TOKEN).remove(KEY_LOGIN).apply()
+    }
+
+    // ---------- Google (Drive + Gmail) ----------
+
+    fun googleClientId(c: Context): String = prefs(c).getString(KEY_G_ID, "").orEmpty()
+    fun googleClientSecret(c: Context): String = prefs(c).getString(KEY_G_SECRET, "").orEmpty()
+
+    fun setGoogleClient(c: Context, id: String, secret: String) {
+        prefs(c).edit().putString(KEY_G_ID, id.trim()).putString(KEY_G_SECRET, secret.trim()).apply()
+    }
+
+    fun googleRefresh(c: Context): String = prefs(c).getString(KEY_G_REFRESH, "").orEmpty()
+    fun googleAccess(c: Context): String = prefs(c).getString(KEY_G_ACCESS, "").orEmpty()
+    fun googleExpires(c: Context): Long = prefs(c).getLong(KEY_G_EXPIRES, 0L)
+    fun googleEmail(c: Context): String = prefs(c).getString(KEY_G_EMAIL, "").orEmpty()
+
+    fun setGoogleTokens(c: Context, access: String, expiresAtMs: Long, refresh: String?) {
+        val e = prefs(c).edit().putString(KEY_G_ACCESS, access).putLong(KEY_G_EXPIRES, expiresAtMs)
+        if (!refresh.isNullOrBlank()) e.putString(KEY_G_REFRESH, refresh)
+        e.apply()
+    }
+
+    fun setGoogleEmail(c: Context, email: String) {
+        prefs(c).edit().putString(KEY_G_EMAIL, email).apply()
+    }
+
+    /** «متصل» = رمز تحديث محفوظ + بريد تحقق منه Google فعلاً. */
+    fun isGoogleConnected(c: Context): Boolean = googleRefresh(c).isNotBlank() && googleEmail(c).isNotBlank()
+
+    fun clearGoogle(c: Context) {
+        prefs(c).edit().remove(KEY_G_REFRESH).remove(KEY_G_ACCESS).remove(KEY_G_EXPIRES).remove(KEY_G_EMAIL).apply()
     }
 }

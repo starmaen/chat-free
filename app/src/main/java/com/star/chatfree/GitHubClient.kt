@@ -182,6 +182,21 @@ class GitHubClient(private val token: String) {
         }
     }
 
+    /** بحث في كود مستودع واحد. */
+    fun searchCodeSync(repo: String, query: String): List<String> {
+        val q = enc("$query repo:$repo")
+        val arr = JSONObject(call("GET", "/search/code?q=$q&per_page=10", null)).getJSONArray("items")
+        return (0 until arr.length()).map { arr.getJSONObject(it).optString("path") }
+    }
+
+    /** فتح طلب دمج (Pull Request). */
+    fun createPullRequestSync(repo: String, title: String, head: String, base: String, body: String): String {
+        val payload = JSONObject().apply {
+            put("title", title); put("head", head); put("base", base); put("body", body)
+        }
+        return JSONObject(call("POST", "/repos/$repo/pulls", payload.toString())).optString("html_url")
+    }
+
     // ---------- عمليات غير متزامنة (لواجهة الإعدادات) ----------
 
     /** اختبار الاتصال: GET /user ثم إرجاع اسم المستخدم. */
