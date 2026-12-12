@@ -262,8 +262,6 @@ class GitHubClient(private val token: String) {
         val res = JSONObject(call("PUT", "/repos/$repo/pulls/$number/merge", JSONObject().put("merge_method", m).toString()))
         return if (res.optBoolean("merged")) "تم دمج PR #$number ($m) ✓" else "لم يُدمج: ${res.optString("message")}"
     }
-        return JSONObject(call("POST", "/repos/$repo/pulls", payload.toString())).optString("html_url")
-    }
 
     /** وصف صلاحيات التوكن على المستودع (سبب شائع لفشل إنشاء الفروع والرفع). */
     fun permissionsSync(repo: String): String {
