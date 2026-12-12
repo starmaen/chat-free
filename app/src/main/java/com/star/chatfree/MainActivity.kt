@@ -271,8 +271,12 @@ class MainActivity : Activity() {
         fun notify(n: String, kind: String, text: String) {
             if (n != nonce) return
             addLog("$kind: $text")
-            if (kind == "error") runOnUiThread { Toast.makeText(this@MainActivity, text, Toast.LENGTH_LONG).show() }
+            if (kind == "error" || kind == "info") runOnUiThread { Toast.makeText(this@MainActivity, text, Toast.LENGTH_LONG).show() }
         }
+
+        /** هل يرسل التطبيق تعليمات الأدوات تلقائياً في بداية كل محادثة؟ */
+        @JavascriptInterface
+        fun autoIntro(n: String): Boolean = n == nonce && autoIntroEnabled()
 
         @JavascriptInterface
         fun copy(n: String, text: String) {
@@ -316,6 +320,9 @@ class MainActivity : Activity() {
         }
         return latch.await(120, TimeUnit.SECONDS) && allowed
     }
+
+    private fun autoIntroEnabled(): Boolean =
+        getSharedPreferences(PREFS_APP, Context.MODE_PRIVATE).getBoolean("auto_intro", true)
 
     private fun addLog(line: String) {
         synchronized(toolLog) {
@@ -370,6 +377,14 @@ class MainActivity : Activity() {
                     "(window.ChatFreeAgent&&ChatFreeAgent.sendInstructions)?ChatFreeAgent.sendInstructions().then(function(r){if(!r.ok)ChatFreeNative.notify('$nonce','error',r.error)}):ChatFreeNative.notify('$nonce','error','الجسر غير محمّل بعد — انتظر اكتمال الصفحة')",
                     null
                 )
+            }
+            item("التعريف التلقائي بالأدوات: ${if (autoIntroEnabled()) "مفعّل ✓ (اضغط للإيقاف)" else "متوقف (اضغط للتفعيل)"}") {
+                val prefs = getSharedPreferences(PREFS_APP, Context.MODE_PRIVATE)
+                prefs.edit().putBoolean("auto_intro", !autoIntroEnabled()).apply()
+                Toast.makeText(this, if (autoIntroEnabled()) "سيُرسَل تعريف الأدوات تلقائياً في كل محادثة جديدة" else "أُوقف التعريف التلقائي", Toast.LENGTH_SHORT).show()
+            }
+            item("معايرة الإرسال (إن لم يرسل التطبيق النتائج وحده)") {
+                webView.evaluateJavascript("(window.ChatFreeAgent&&ChatFreeAgent.calibrate)?ChatFreeAgent.calibrate():0", null)
             }
             item("حالة الموصلات") {
                 AlertDialog.Builder(this).setTitle("حالة الموصلات").setMessage(connectorStatus()).setPositiveButton("حسناً", null).show()

@@ -243,7 +243,8 @@ class SettingsActivity : Activity() {
             val checks = listOf(
                 Triple("بحث الويب", "web_search", JSONObject().put("query", "Android WebView")),
                 Triple("جلب صفحة", "web_fetch", JSONObject().put("url", "https://example.com")),
-                Triple("GitHub", "github_whoami", JSONObject()),
+                Triple("مساحة العمل", "fs_write", JSONObject().put("path", ".selftest/a.txt").put("content", "ok")),
+                Triple("GitHub + صلاحية الكتابة", "github_whoami", JSONObject()),
                 Triple("Drive", "drive_search", JSONObject().put("text", "").put("max", 1)),
                 Triple("Gmail", "gmail_search", JSONObject().put("query", "in:inbox").put("max", 1))
             )
@@ -251,7 +252,7 @@ class SettingsActivity : Activity() {
                 if (ToolRegistry.find(this, tool) == null) "– $label: غير مربوط"
                 else {
                     val r = ToolRegistry.execute(this, tool, args)
-                    if (r.optBoolean("ok")) "✓ $label: يعمل" else "✗ $label: ${r.optString("error").take(140)}"
+                    if (r.optBoolean("ok")) "✓ $label: ${if (tool == "github_whoami") r.optString("data").lines().last().take(160) else "يعمل"}" else "✗ $label: ${r.optString("error").take(140)}"
                 }
             }
             runOnUiThread { testOut.text = lines.joinToString("\n") }
