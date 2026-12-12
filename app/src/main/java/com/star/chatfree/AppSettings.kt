@@ -7,16 +7,18 @@ import android.content.SharedPreferences
  * تخزين إعدادات التطبيق محلياً (SharedPreferences خاصة بالتطبيق فقط).
  * - توكن GitHub لا يخرج من الجهاز ولا يُسجَّل في أي سجل.
  * - كل الوصول يمر من هنا حتى تستخدمه الواجهة والجسر الداخلي معاً.
+ *
+ * «متصل» تعني: توكن محفوظ + تحقق ناجح من GitHub (اسم مستخدم محفوظ).
+ * مجرد وجود توكن غير فارغ لا يكفي، حتى لا تظهر حالة اتصال كاذبة.
  */
 object AppSettings {
 
     private const val PREFS = "chatfree_prefs"
 
     private const val KEY_TOKEN = "github_token"
+    private const val KEY_LOGIN = "github_login"
     private const val KEY_REPO = "github_repo"
     private const val KEY_BRANCH = "github_branch"
-    private const val KEY_AGENT_URL = "agent_url"
-    private const val KEY_NOTIFICATIONS = "notifications"
 
     const val DEFAULT_REPO = "starmaen/chat-free"
     const val DEFAULT_BRANCH = "main"
@@ -28,6 +30,13 @@ object AppSettings {
 
     fun setToken(c: Context, value: String) {
         prefs(c).edit().putString(KEY_TOKEN, value.trim()).apply()
+    }
+
+    /** اسم مستخدم GitHub الذي نجح التحقق به (فارغ = لم يُتحقق بعد). */
+    fun login(c: Context): String = prefs(c).getString(KEY_LOGIN, "").orEmpty()
+
+    fun setLogin(c: Context, value: String) {
+        prefs(c).edit().putString(KEY_LOGIN, value.trim()).apply()
     }
 
     fun repo(c: Context): String {
@@ -50,18 +59,11 @@ object AppSettings {
         prefs(c).edit().putString(KEY_BRANCH, if (v.isBlank()) DEFAULT_BRANCH else v).apply()
     }
 
-    fun agentUrl(c: Context): String = prefs(c).getString(KEY_AGENT_URL, "").orEmpty()
+    /** الربط حقيقي فقط إذا كان هناك توكن محفوظ وتحقق ناجح سابق. */
+    fun isConnected(c: Context): Boolean = token(c).isNotBlank() && login(c).isNotBlank()
 
-    fun setAgentUrl(c: Context, value: String) {
-        prefs(c).edit().putString(KEY_AGENT_URL, value.trim()).apply()
+    /** قطع الربط: يمسح التوكن واسم المستخدم المتحقق. */
+    fun clear(c: Context) {
+        prefs(c).edit().remove(KEY_TOKEN).remove(KEY_LOGIN).apply()
     }
-
-    fun notifications(c: Context): Boolean = prefs(c).getBoolean(KEY_NOTIFICATIONS, true)
-
-    fun setNotifications(c: Context, value: Boolean) {
-        prefs(c).edit().putBoolean(KEY_NOTIFICATIONS, value).apply()
-    }
-
-    /** الربط حقيقي فقط إذا كان هناك توكن محفوظ. */
-    fun isConnected(c: Context): Boolean = token(c).isNotBlank()
 }

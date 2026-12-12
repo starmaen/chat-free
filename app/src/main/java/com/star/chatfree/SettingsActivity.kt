@@ -1,7 +1,6 @@
 package com.star.chatfree
 
 import android.app.Activity
-import android.content.Context
 import android.os.Bundle
 import android.text.InputType
 import android.view.ViewGroup
@@ -9,17 +8,15 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 
 /**
- * الإعدادات الداخلية للتطبيق (تُفتح من الترس الناعم فقط، لا من الواجهة الرئيسية).
+ * الإعدادات البدائية (تُفتح من الترس الناعم فقط، لا من الواجهة الرئيسية).
  *
- * المحتوى:
- * - ربط GitHub: توكن + حفظ + اختبار اتصال حقيقي (GET /user) + المستودع + الفرع.
- * - إعدادات الوكيل: رابط API + تفعيل الإشعارات.
+ * المحتوى: رابط المستودع + التوكن + الفرع، وزر «ربط» يجري تحققاً حقيقياً
+ * (GET /user) ثم يحفظ كل شيء على الجهاز، وزر «قطع الربط» يمسح التوكن.
  *
- * لا يوجد هنا أي استعراض مجلدات أو لوحة أوامر: الربط يُمنح مرة واحدة بالتوكن،
+ * لا يوجد هنا أي استعراض مجلدات أو لوحة أوامر: الربط يُمنح مرة واحدة،
  * والوكيل نفسه يستخدم الجسر الداخلي (window.ChatFreeAgent) للعمل على المستودع.
  */
 class SettingsActivity : Activity() {
@@ -27,8 +24,6 @@ class SettingsActivity : Activity() {
     private lateinit var tokenField: EditText
     private lateinit var repoField: EditText
     private lateinit var branchField: EditText
-    private lateinit var agentField: EditText
-    private lateinit var notificationsSwitch: Switch
     private lateinit var statusView: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,6 +49,12 @@ class SettingsActivity : Activity() {
         }
         root.addView(statusView)
 
+        repoField = field(
+            getString(R.string.settings_github_repo_hint),
+            AppSettings.repo(this)
+        )
+        root.addView(repoField)
+
         tokenField = field(
             getString(R.string.settings_github_token_hint),
             AppSettings.token(this),
@@ -61,17 +62,15 @@ class SettingsActivity : Activity() {
         )
         root.addView(tokenField)
 
+        branchField = field(getString(R.string.settings_github_branch_hint), AppSettings.branch(this))
+        root.addView(branchField)
+
         root.addView(
             row(
-                button(getString(R.string.save)) { saveToken() },
-                button(getString(R.string.settings_github_test)) { testConnection() }
+                button(getString(R.string.settings_connect)) { connect() },
+                button(getString(R.string.settings_disconnect)) { disconnect() }
             )
         )
-
-        repoField = field(getString(R.string.settings_github_repo_hint), AppSettings.repo(this))
-        branchField = field(getString(R.string.settings_github_branch_hint), AppSettings.branch(this))
-        root.addView(repoField)
-        root.addView(branchField)
 
         root.addView(
             TextView(this).apply {
@@ -81,23 +80,8 @@ class SettingsActivity : Activity() {
             }
         )
 
-        // ---------- قسم الوكيل ----------
-        root.addView(section(getString(R.string.settings_agent_section)))
-        agentField = field(getString(R.string.settings_agent_url_hint), AppSettings.agentUrl(this))
-        root.addView(agentField)
-
-        notificationsSwitch = Switch(this).apply {
-            text = getString(R.string.settings_notifications)
-            textSize = 13f
-            isChecked = AppSettings.notifications(this@SettingsActivity)
-        }
-        root.addView(notificationsSwitch)
-
         root.addView(
-            row(
-                button(getString(R.string.settings_save_all)) { saveAll() },
-                button(getString(R.string.cancel)) { finish() }
-            )
+            row(button(getString(R.string.cancel)) { finish() })
         )
 
         val scroll = ScrollView(this)
@@ -112,7 +96,12 @@ class SettingsActivity : Activity() {
     private fun section(text: String): TextView = TextView(this).apply {
         this.text = text
         textSize = 15f
-        setPadding(0, (12 * resources.displayMetrics.density).toInt(), 0, (6 * resources.displayMetrics.density).toInt())
+        setPadding(
+            0,
+            (12 * resources.displayMetrics.density).toInt(),
+            0,
+            (6 * resources.displayMetrics.density).toInt()
+        )
     }
 
     private fun field(hint: String, value: String, secret: Boolean = false): EditText =
@@ -143,52 +132,70 @@ class SettingsActivity : Activity() {
 
     private fun refreshStatus() {
         statusView.text = if (AppSettings.isConnected(this)) {
-            getString(R.string.settings_connected, AppSettings.repo(this))
+            getString(R.string.settings_connected, AppSettings.login(this), AppSettings.repo(this))
         } else {
             getString(R.string.settings_disconnected)
         }
     }
 
-    private fun saveToken() {
-        AppSettings.setToken(this, tokenField.text.toString())
-        refreshStatus()
-        toast(getString(R.string.gh_token_saved))
-    }
-
-    /** اختبار حقيقي: استدعاء GET /user بالتوكن المحفوظ. */
-    private fun testConnection() {
+    /** ربط حقيقي: تحقق من التوكن (GET /user) ثم حفظ الرابط والتوكن والفرع. */
+    private fun connect() {
         val token = tokenField.text.toString().trim()
         if (token.isBlank()) {
             toast(getString(R.string.bridge_no_token))
             return
         }
-        AppSettings.setToken(this, token)
+        val repo = normalizeRepo(repoField.text.toString())
+        if (repo.isBlank()) {
+            toast(getString(R.string.bridge_bad_repo))
+            return
+        }
         statusView.text = getString(R.string.settings_testing)
         GitHubClient(token).login { result ->
             result.fold(
-                onSuccess = {
-                    statusView.text = getString(R.string.settings_test_ok, it)
-                    toast(getString(R.string.settings_test_ok, it))
+                onSuccess = { login ->
+                    AppSettings.setToken(this, token)
+                    AppSettings.setLogin(this, login)
+                    AppSettings.setRepo(this, repo)
+                    AppSettings.setBranch(this, branchField.text.toString())
+                    repoField.setText(AppSettings.repo(this))
+                    branchField.setText(AppSettings.branch(this))
+                    refreshStatus()
+                    toast(getString(R.string.settings_test_ok, login))
                 },
                 onFailure = {
-                    statusView.text = getString(R.string.settings_test_fail, it.message.orEmpty())
+                    statusView.text =
+                        getString(R.string.settings_test_fail, it.message.orEmpty())
                     toast(getString(R.string.settings_test_fail, it.message.orEmpty()))
                 }
             )
         }
     }
 
-    private fun saveAll() {
-        AppSettings.setToken(this, tokenField.text.toString())
-        AppSettings.setRepo(this, repoField.text.toString())
-        AppSettings.setBranch(this, branchField.text.toString())
-        AppSettings.setAgentUrl(this, agentField.text.toString())
-        AppSettings.setNotifications(this, notificationsSwitch.isChecked)
+    private fun disconnect() {
+        AppSettings.clear(this)
+        tokenField.setText("")
         refreshStatus()
-        toast(getString(R.string.settings_saved))
+        toast(getString(R.string.settings_disconnected))
     }
 
     private fun toast(message: String) {
         android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * يطبّع رابط المستودع إلى "owner/repo" داخل هذه الشاشة نفسها
+     * (نسخة محلية حتى لا تعتمد على دالة خاصة بملف آخر).
+     */
+    private fun normalizeRepo(input: String): String {
+        var v = input.trim()
+        if (v.isEmpty()) return ""
+        v = v.removePrefix("https://").removePrefix("http://")
+        v = v.removePrefix("www.")
+        if (v.startsWith("github.com/")) v = v.removePrefix("github.com/")
+        v = v.trim('/')
+        if (v.endsWith(".git")) v = v.dropLast(4)
+        val parts = v.split('/').filter { it.isNotBlank() }
+        return if (parts.size >= 2) "${parts[0]}/${parts[1]}" else ""
     }
 }
