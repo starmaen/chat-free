@@ -2,6 +2,10 @@ package com.star.chatfree
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -23,8 +27,11 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
-import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * تطبيق Chat Free: غلاف أصلي (WebView) لصفحة https://www.toolxz.com/chat
@@ -43,12 +50,17 @@ class MainActivity : Activity() {
     companion object {
         private const val START_URL = "https://www.toolxz.com/chat"
         private const val FILE_CHOOSER_REQUEST = 1001
-        private const val BRIDGE_NAME = "ChatFreeAgent"
+        private const val BRIDGE_NAME = "ChatFreeNative"
         private const val SHIM_ASSET = "agent.js"
     }
 
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    /** رمز سري لهذه الجلسة: يُحقن في الصفحة الرئيسية فقط، فلا تستطيع الإطارات الخارجية (إعلانات...) استدعاء الجسر. */
+    private val nonce: String = UUID.randomUUID().toString()
+    private val worker = Executors.newCachedThreadPool()
+    private val toolLog = ArrayDeque<String>()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,24 +76,23 @@ class MainActivity : Activity() {
             )
         )
 
-        // زر إعدادات ناعم (ترس شفاف) — لا شيء آخر على الواجهة الرئيسية.
-        val gear = TextView(this).apply {
-            text = "⚙"
-            textSize = 17f
-            setTextColor(0x8AFFFFFF.toInt())
+        // زر ظاهر وواضح للأدوات والإعدادات (كان ترساً شبه شفاف لا يراه أحد).
+        val pill = TextView(this).apply {
+            text = "⚙ الأدوات"
+            textSize = 13f
+            setTextColor(0xFFFFFFFF.toInt())
             gravity = Gravity.CENTER
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0x26000000)
+                cornerRadius = dp(18).toFloat()
+                setColor(0xE6161B2E.toInt())
+                setStroke(dp(1), 0xFF3A4260.toInt())
             }
-            contentDescription = getString(R.string.settings_title)
-            setOnClickListener {
-                startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
-            }
+            setOnClickListener { showMenu() }
         }
         root.addView(
-            gear,
-            FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP or Gravity.END).apply {
+            pill,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
                 topMargin = dp(8)
                 rightMargin = dp(8)
             }
@@ -193,146 +204,120 @@ class MainActivity : Activity() {
             return
         }
         if (js.isBlank()) return
-        view.evaluateJavascript(js, null)
+        view.evaluateJavascript("window.__CF_NONCE__='" + nonce + "';" + js, null)
     }
 
-    // ---------- الجسر الداخلي بين الصفحة وGitHub ----------
+    // ---------- الجسر الداخلي بين الصفحة والأدوات ----------
 
     /**
-     * كل دالة تعيد JSON نصياً: {"ok":true,...} أو {"ok":false,"error":"..."}.
-     * التوكن يُقرأ من التخزين المحلي داخل الجهاز ولا يُعاد إلى الصفحة أبداً.
+     * يُنفَّذ كل نداء بشكل غير متزامن ويُسلَّم الجواب إلى window.__cfResult.
+     * التوكنات لا تغادر الطبقة الأصلية أبداً، وكل دالة تتحقق من الرمز السري nonce.
      */
     private inner class AgentBridge {
 
-        private fun client(): GitHubClient? {
-            val token = AppSettings.token(this@MainActivity)
-            return if (token.isBlank()) null else GitHubClient(token)
+        @JavascriptInterface
+        fun tools(n: String): String = if (n == nonce) ToolRegistry.listJson(this@MainActivity) else "[]"
+
+        @JavascriptInterface
+        fun status(n: String): String {
+            if (n != nonce) return "{}"
+            return JSONObject().put("ok", true)
+                .put("github", AppSettings.isConnected(this@MainActivity))
+                .put("google", AppSettings.isGoogleConnected(this@MainActivity))
+                .put("repo", AppSettings.repo(this@MainActivity))
+                .toString()
         }
 
-        private fun fail(message: String): String =
-            JSONObject().put("ok", false).put("error", message).toString()
+        @JavascriptInterface
+        fun notify(n: String, kind: String, text: String) {
+            if (n != nonce) return
+            addLog("$kind: $text")
+            if (kind == "error") runOnUiThread { Toast.makeText(this@MainActivity, text, Toast.LENGTH_LONG).show() }
+        }
 
-        private fun ok(build: JSONObject.() -> Unit): String =
-            JSONObject().put("ok", true).apply(build).toString()
-
-        private fun <T> run(block: (GitHubClient) -> T): String {
-            val c = client() ?: return fail(getString(R.string.bridge_no_token))
-            return try {
-                val value = block(c)
-                val out = JSONObject().put("ok", true)
-                when (value) {
-                    is String -> out.put("data", value)
-                    is List<*> -> out.put("data", JSONArray(value))
-                    else -> out.put("data", value.toString())
-                }
-                out.toString()
-            } catch (t: Throwable) {
-                fail(t.message ?: t.javaClass.simpleName)
+        @JavascriptInterface
+        fun copy(n: String, text: String) {
+            if (n != nonce) return
+            runOnUiThread {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("ChatFree", text))
             }
         }
 
-        /** حالة الربط: { ok, connected, repo, branch, login }. */
         @JavascriptInterface
-        fun status(): String = ok {
-            put("connected", AppSettings.isConnected(this@MainActivity))
-            put("repo", AppSettings.repo(this@MainActivity))
-            put("branch", AppSettings.branch(this@MainActivity))
-            put("login", AppSettings.login(this@MainActivity))
-        }
-
-        /**
-         * الربط الحقيقي: يتحقق من التوكن عبر GET /user ثم يحفظ
-         * (التوكن + اسم المستخدم + المستودع) على الجهاز.
-         * repo يقبل "owner/repo" أو "https://github.com/owner/repo".
-         */
-        @JavascriptInterface
-        fun connect(repo: String, token: String): String {
-            val cleanToken = token.trim()
-            if (cleanToken.isBlank()) return fail(getString(R.string.bridge_no_token))
-            val cleanRepo = normalizeRepo(repo)
-            if (cleanRepo.isBlank()) return fail(getString(R.string.bridge_bad_repo))
-            return try {
-                val login = GitHubClient(cleanToken).loginSync()
-                if (login.isBlank()) return fail(getString(R.string.bridge_bad_token))
-                AppSettings.setToken(this@MainActivity, cleanToken)
-                AppSettings.setLogin(this@MainActivity, login)
-                AppSettings.setRepo(this@MainActivity, cleanRepo)
-                ok {
-                    put("connected", true)
-                    put("login", login)
-                    put("repo", cleanRepo)
-                    put("branch", AppSettings.branch(this@MainActivity))
+        fun call(n: String, id: String, tool: String, argsJson: String) {
+            if (n != nonce) return
+            worker.execute {
+                val args = runCatching { JSONObject(argsJson) }.getOrDefault(JSONObject())
+                val t = ToolRegistry.find(this@MainActivity, tool)
+                val result = when {
+                    t == null -> JSONObject().put("ok", false)
+                        .put("error", "الأداة «$tool» غير متاحة أو موصلها غير مربوط (افتح ⚙ الأدوات ← الإعدادات)")
+                    t.confirm && !confirm(t, args) -> JSONObject().put("ok", false).put("error", "رفض المستخدم تنفيذ هذه العملية")
+                    else -> ToolRegistry.execute(this@MainActivity, tool, args)
                 }
-            } catch (t: Throwable) {
-                fail(t.message ?: t.javaClass.simpleName)
+                val js = "window.__cfResult(${JSONObject.quote(id)},${JSONObject.quote(result.toString())})"
+                runOnUiThread { webView.evaluateJavascript(js, null) }
             }
         }
+    }
 
-        /** قطع الربط: يمسح التوكن واسم المستخدم المتحقق. */
-        @JavascriptInterface
-        fun disconnect(): String {
-            AppSettings.clear(this@MainActivity)
-            return ok { put("connected", false) }
+    /** نافذة موافقة أصلية لعمليات الكتابة؛ تحجب التنفيذ حتى يقرر المستخدم (أو تنتهي المهلة = رفض). */
+    private fun confirm(t: ToolRegistry.Tool, args: JSONObject): Boolean {
+        val latch = CountDownLatch(1)
+        var allowed = false
+        runOnUiThread {
+            AlertDialog.Builder(this)
+                .setTitle("الذكاء يطلب تنفيذ عملية")
+                .setMessage(ToolRegistry.summary(this, t, args))
+                .setCancelable(false)
+                .setPositiveButton("سماح") { _, _ -> allowed = true; latch.countDown() }
+                .setNegativeButton("رفض") { _, _ -> latch.countDown() }
+                .show()
         }
+        return latch.await(120, TimeUnit.SECONDS) && allowed
+    }
 
-        @JavascriptInterface
-        fun repo(): String = AppSettings.repo(this@MainActivity)
-
-        @JavascriptInterface
-        fun branch(): String = AppSettings.branch(this@MainActivity)
-
-        @JavascriptInterface
-        fun whoami(): String = run { it.loginSync() }
-
-        @JavascriptInterface
-        fun listRepos(): String = run { c ->
-            c.reposSync().map { "${it.fullName}|${it.defaultBranch}|${it.isPrivate}" }
+    private fun addLog(line: String) {
+        synchronized(toolLog) {
+            toolLog.addLast(line)
+            while (toolLog.size > 40) toolLog.removeFirst()
         }
+    }
 
-        @JavascriptInterface
-        fun listDir(path: String, ref: String): String = run { c ->
-            c.listDirSync(AppSettings.repo(this@MainActivity), path, refOr(ref))
-                .map { "${it.type}|${it.path}" }
-        }
+    private fun connectorStatus(): String = buildString {
+        append("البحث والجلب: جاهز دائماً\n")
+        append(if (AppSettings.isConnected(this@MainActivity)) "GitHub: متصل ✓ ${AppSettings.login(this@MainActivity)} — ${AppSettings.repo(this@MainActivity)}\n"
+        else "GitHub: غير مربوط ✗ (الإعدادات ← GitHub)\n")
+        append(if (AppSettings.isGoogleConnected(this@MainActivity)) "Google: متصل ✓ ${AppSettings.googleEmail(this@MainActivity)}\n"
+        else "Google (Drive وGmail): غير مربوط ✗\n")
+        append("الأدوات المتاحة الآن: ${ToolRegistry.available(this@MainActivity).size}")
+    }
 
-        @JavascriptInterface
-        fun readFile(path: String, ref: String): String = run { c ->
-            c.readFileSync(AppSettings.repo(this@MainActivity), path, refOr(ref)).text
-        }
-
-        @JavascriptInterface
-        fun writeFile(path: String, content: String, message: String, ref: String): String =
-            run { c ->
-                val repo = AppSettings.repo(this@MainActivity)
-                val target = refOr(ref)
-                val sha = try {
-                    c.readFileSync(repo, path, target).sha
-                } catch (t: Throwable) {
-                    null
+    private fun showMenu() {
+        val items = arrayOf(
+            "تعريف الذكاء بالأدوات (يُرسَل للشات)",
+            "حالة الموصلات",
+            "سجل الأدوات",
+            "الإعدادات والموصلات"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("الأدوات")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> webView.evaluateJavascript(
+                        "(window.ChatFreeAgent&&ChatFreeAgent.sendInstructions)?ChatFreeAgent.sendInstructions().then(function(r){if(!r.ok)ChatFreeNative.notify('$nonce','error',r.error)}):ChatFreeNative.notify('$nonce','error','الجسر غير محمّل بعد — انتظر اكتمال الصفحة')",
+                        null
+                    )
+                    1 -> AlertDialog.Builder(this).setTitle("حالة الموصلات").setMessage(connectorStatus()).setPositiveButton("حسناً", null).show()
+                    2 -> {
+                        val text = synchronized(toolLog) { toolLog.joinToString("\n") }.ifBlank { "لا شيء بعد" }
+                        AlertDialog.Builder(this).setTitle("سجل الأدوات").setMessage(text).setPositiveButton("حسناً", null).show()
+                    }
+                    else -> startActivity(Intent(this, SettingsActivity::class.java))
                 }
-                c.writeFileSync(repo, path, content, message, target, sha)
             }
-
-        @JavascriptInterface
-        fun createBranch(name: String, from: String): String = run { c ->
-            c.createBranchSync(AppSettings.repo(this@MainActivity), name, refOr(from))
-            name
-        }
-
-        @JavascriptInterface
-        fun buildNow(ref: String): String = run { c ->
-            c.dispatchBuildSync(AppSettings.repo(this@MainActivity), "build.yml", refOr(ref))
-            refOr(ref)
-        }
-
-        @JavascriptInterface
-        fun runs(): String = run { c ->
-            c.latestRunsSync(AppSettings.repo(this@MainActivity))
-                .map { "${it.id}|${it.status}|${it.conclusion}|${it.branch}|${it.title}" }
-        }
-
-        private fun refOr(ref: String): String =
-            if (ref.isBlank()) AppSettings.branch(this@MainActivity) else ref
+            .show()
     }
 
     // ---------- التنقل والملفات ----------
@@ -392,6 +377,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        worker.shutdownNow()
         webView.destroy()
         super.onDestroy()
     }
